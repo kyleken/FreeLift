@@ -923,7 +923,9 @@ not committed (`.gitignore`); attach each build to a Release instead:
 ### 6.3 Tablet facts
 
 * Rockchip RK3568, Android 11, 1080 × 1920 at density 240.
-* Wireless adb at **192.168.2.50:5555**; the adb shell runs as root and SELinux is
+* Wireless adb on port 5555. The address depends on the network: **10.147.105.20** since
+  Dec 2026 (192.168.2.50 before). The tablet's Wireless debugging screen shows its current
+  address (with a different, random port: use 5555, no pairing needed); the adb shell runs as root and SELinux is
   permissive.
 * The motor board is `/dev/ttyS5` at 115200. The Speediance app is the HOME launcher and
   holds the port.

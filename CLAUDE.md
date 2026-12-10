@@ -74,6 +74,10 @@ adb push dist/FreeLift.apk /data/local/tmp/FreeLift.apk
 adb shell pm install -r -t /data/local/tmp/FreeLift.apk
 ```
 
+The tablet's address changes with the network: 192.168.2.50 on the old one, **10.147.105.20**
+since Dec 2026 (adb on port 5555 either way; the owner reads it from Wireless debugging or the
+Wi-Fi settings). If it doesn't answer, check the PC is on the same network (`ipconfig`).
+
 When the tablet's Wi-Fi drops during the push, the owner puts the APK on a USB drive; install
 it from `/mnt/media_rw/<id>/` on the tablet (guide §6.2).
 
