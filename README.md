@@ -34,6 +34,14 @@ serial port, and it can be controlled by voice.
 >
 > By installing or using Free Lift you accept these terms.
 
+## Screenshots
+
+On the Gym Monster's own tablet (1080 × 1920, portrait):
+
+| Main screen | Training summary |
+|---|---|
+| <img src="docs/images/main-screen.png" width="480" alt="Free Lift main screen: Start Workout and Pause, the green machine-connected dot, a 37 lb barbell weight with − and + buttons, the Weight off button, and the Setup row with Barbell, Dumbbells and Assist"> | <img src="docs/images/training-summary.png" width="360" alt="Training summary card over the dimmed screen: time, sets, reps and volume tiles, with New workout and Close buttons"> |
+
 ## What it does
 
 * **Weight on / off** with the original app's motor commands. Free Lift checks that the weight
