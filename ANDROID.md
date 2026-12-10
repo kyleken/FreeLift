@@ -94,6 +94,9 @@ the Speediance app) and the Home button brings you back to it:
 1. Open Android Settings (the ⚙ Settings button in Free Lift).
 2. **Apps** › **Default apps** › **Home app** › choose **Free Lift**.
 
+Installing a new version of Free Lift makes Android forget this choice: it shows a "Default
+app" screen, where you pick Free Lift again.
+
 To go back, choose the Speediance app there again. The Speediance app is still installed:
 open it from Settings › Apps when you need it (for example for a firmware update).
 

@@ -7,7 +7,9 @@
 
 use crate::protocol::{self, Frame, Splitter};
 use std::io::{Read, Write};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// The motor board port on the tablet.
@@ -124,11 +126,47 @@ fn open_port(path: &str, _baud: u32) -> Result<Box<dyn Port>, String> {
     Err(format!("Couldn't open {path}: the machine is only reachable from the tablet"))
 }
 
+/// The newest link's command queue, so it can be closed without the screen that opened it
+/// (lib.rs: a second Free Lift screen in the same process ends the process; see
+/// `close_open_link_and_wait`).
+static NEWEST_LINK: Mutex<Option<Sender<Out>>> = Mutex::new(None);
+/// Link threads still running (each one may hold the port).
+static RUNNING_LINKS: AtomicUsize = AtomicUsize::new(0);
+
+/// What `close_open_link_and_wait` asks the link for: weight off + disable, then close (the
+/// same as leaving the screen after using the weight). Bytes pinned in the tests.
+fn shutdown_close() -> Out {
+    Out::Close { weight_off: true, board_sleep: false }
+}
+
+/// Close the newest link, whoever opened it (weight off + disable, then the port closes), and
+/// wait up to `timeout` for every link thread to finish writing. Returns true if none is left.
+pub fn close_open_link_and_wait(timeout: Duration) -> bool {
+    if let Some(tx) = NEWEST_LINK.lock().ok().and_then(|g| g.clone()) {
+        let _ = tx.send(shutdown_close());
+    }
+    let start = Instant::now();
+    while RUNNING_LINKS.load(Ordering::SeqCst) > 0 {
+        if start.elapsed() > timeout {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    true
+}
+
 pub fn connect(port: &str, baud: u32) -> MachineLink {
     let (out_tx, out_rx) = channel::<Out>();
     let (in_tx, in_rx) = channel::<In>();
     let p = port.to_string();
-    std::thread::spawn(move || run(p, baud, out_rx, in_tx));
+    if let Ok(mut g) = NEWEST_LINK.lock() {
+        *g = Some(out_tx.clone());
+    }
+    RUNNING_LINKS.fetch_add(1, Ordering::SeqCst);
+    std::thread::spawn(move || {
+        run(p, baud, out_rx, in_tx);
+        RUNNING_LINKS.fetch_sub(1, Ordering::SeqCst);
+    });
     MachineLink { port: port.to_string(), tx: out_tx, rx: in_rx }
 }
 
@@ -243,7 +281,7 @@ fn run(path: String, baud: u32, out: Receiver<Out>, events: Sender<In>) {
 
 #[cfg(test)]
 mod tests {
-    use super::closing_frames;
+    use super::{closing_frames, Out};
 
     // bytes computed independently (CRC-16/X-25, checked against the tablet's logged pause)
     const PAUSE: [u8; 6] = [0xCC, 0xCD, 0x06, 0x03, 0xC3, 0x9D];
@@ -261,5 +299,19 @@ mod tests {
         for (w, h) in [(false, false), (true, false), (false, true), (true, true)] {
             assert_eq!(closing_frames(w, h, true), vec![PAUSE.to_vec(), DISABLE.to_vec(), SLEEP.to_vec()]);
         }
+    }
+
+    /// A second Free Lift screen in the same process closes the old link with weight off +
+    /// disable, whatever the heartbeat, and waits for the link thread to end.
+    #[test]
+    fn shutdown_close_sends_weight_off_and_disable() {
+        let Out::Close { weight_off, board_sleep } = super::shutdown_close() else { panic!("not a close") };
+        for heartbeat in [false, true] {
+            assert_eq!(closing_frames(weight_off, heartbeat, board_sleep), vec![PAUSE.to_vec(), DISABLE.to_vec()]);
+        }
+        // a link that can't open its port (the PC) ends by itself; the wait sees it finish
+        let link = super::connect("no-such-port", 115200);
+        assert!(super::close_open_link_and_wait(std::time::Duration::from_secs(2)));
+        drop(link);
     }
 }

@@ -53,7 +53,7 @@ Companion files:
 | Workout clock: Start / End Workout, Pause / Resume (top bar) | ✅ | the clock waits for Start Workout (or the first Weight on) |
 | Sets table, rest timer, Training summary | ✅ | local only, not saved between launches; the summary is a themed card with New workout / Close |
 | Sleep after no use (default 30 min) and the 🌙 Sleep button | ✅ (board sleep untested) | weight off + disable + the board's sleep (0x08) + port released, black screen with moving text; one tap wakes it and the next connect sends wakeup (0x09) (§4.4) |
-| Free Lift as the tablet's Home app | ✅ (cold boot untested) | HOME intent filter; the owner picks it in Android Settings |
+| Free Lift as the tablet's Home app | ✅ (cold boot untested) | HOME intent filter; the owner picks it in Android Settings; a second screen in the same process restarts the process cleanly (§3.1) |
 | Typed commands | ✅ | `commands::parse` |
 | Voice control (offline) | ✅ works on the tablet, being tuned | sherpa-onnx streaming English model on the tablet; "Always" or wake word "Weight"; "stop" acts at once; Mic level bar, silence warning and a log of everything heard (§3.9) |
 | Android Settings button, "Force stop Speediance" helper | ✅ | JNI intents |
@@ -118,6 +118,18 @@ Data flow, one frame of the UI loop:
 * `android_main(app)` is the NativeActivity entry point. It stores the handle, sets
   `app::DATA_DIR` to the app's internal files folder, then calls
   `eframe::run_native("Free Lift", …, FreeLiftApp::new)`.
+* **One `android_main` per process.** Android can destroy Free Lift's activity and create a
+  new one while the process lives on (picking Free Lift as the Home app moves it into a
+  home-type task; swiping it from Recents can too). winit opens only one event loop per
+  process, so the second `run_native` fails at once and android-activity finishes the new
+  activity ("app-request"). As the Home app, Android then relaunched it about 5 times a
+  second (seen 2026-12-10). So a second `android_main` (the `STARTED` flag), and the end of
+  `run_native`, call `end_process_safely()`: `machine_link::close_open_link_and_wait` sends
+  weight off + disable on whatever link is still open and waits up to 1 s for the link
+  thread to finish, then `std::process::exit(0)`. Android starts a fresh process for the
+  next screen. Tested: after the fix, picking Free Lift as Home opened it once and it stayed
+  (that time the process had just been stopped by the install, so the restart path itself
+  hasn't run on the tablet yet).
 * `open_android_settings()` starts the intent `android.settings.SETTINGS`.
 * `open_app_info(package)` starts `android.settings.APPLICATION_DETAILS_SETTINGS` with
   `package:<name>`; that is the page with **Force stop**.
@@ -324,7 +336,9 @@ See §4 for the full protocol. This file contains:
     `SLEEP_AFTER_DISABLE_MS` (100 ms) the board's **sleep** (0x08);
   * otherwise nothing.
   Dropping the `MachineLink` sends a plain close. The bytes are pinned by
-  `machine_link::tests::closing_sends_exactly_these_bytes`.
+  `machine_link::tests::closing_sends_exactly_these_bytes`. `close_open_link_and_wait()` sends
+  the newest link (kept in `NEWEST_LINK` by `connect`) a close with weight off and waits
+  until `RUNNING_LINKS` is 0; lib.rs uses it before ending the process.
 
 ### 3.8 `serial_link.rs`
 
@@ -581,7 +595,9 @@ logger.db`, text "下位机数据:发送<name>指令: [bytes]").
   and Home returns to it; Speediance doesn't start, so the port is free. `launchMode =
   singleTask` keeps it to one Free Lift (Home / the icon bring the running one back; a
   second NativeActivity would run a second `android_main` and open the port twice).
-  Undo: pick the Speediance app (or Launcher3) there. Open questions: whether the motor
+  Undo: pick the Speediance app (or Launcher3) there. **Installing an update clears the
+  Home choice**: Android then shows its "Default app" picker and the owner picks Free Lift
+  again (don't set it yourself). Open questions: whether the motor
   board needs anything from Speediance after a cold boot (test at a low weight the first
   time), and whether Speediance, a privileged system app, takes Home back after an update.
 * **Permissions:** the device node is accessible to apps on this tablet (SELinux is
@@ -877,7 +893,7 @@ Widget helpers at the bottom of `app.rs`: `card_frame`, `card_inner`, `card`, `c
 # compile check for the tablet
 cargo build
 
-# unit tests (44) run on the PC: override the default Android target
+# unit tests (45) run on the PC: override the default Android target
 cargo test --lib --target x86_64-pc-windows-msvc
 
 # APK
@@ -943,7 +959,7 @@ and that is expected**. Do not add a desktop build to satisfy it.
 
 ## 7. Tests
 
-`cargo test --lib --target x86_64-pc-windows-msvc` runs 44 tests (plus the two `--ignored` diagnosis tools in `voice`). The PC tests use
+`cargo test --lib --target x86_64-pc-windows-msvc` runs 45 tests (plus the two `--ignored` diagnosis tools in `voice`). The PC tests use
 `tools/win-test-runner.cmd` (set in `.cargo/config.toml`): Windows 11 has an older
 `onnxruntime.dll` in System32 that is found first unless the sherpa-onnx DLLs sit next to the
 test program, so the runner copies them there.
@@ -951,7 +967,8 @@ test program, so the runner copies them there.
 * **protocol:** golden enable/pause frames from the tablet, disable / sleep / wakeup bytes
   (computed independently with the CRC that reproduces the logged pause), two-player
   layout, reply decoding, side values, the CRC check value, splitter resync.
-* **machine_link:** `closing_sends_exactly_these_bytes` (what each kind of close writes).
+* **machine_link:** `closing_sends_exactly_these_bytes` (what each kind of close writes),
+  `shutdown_close_sends_weight_off_and_disable` (the close sent before the process ends).
 * **machine:** `decompiled_limits`, `fuzzy_delta_rule`, `mode_rules`, `barbell_total`, `extra_cap_and_defaults_like_the_original`,
   `voice_flow`, `smart_off_after_practice_set`, `connecting_never_turns_the_motors_on`,
   `no_barbell_or_independent_switch_while_loaded`, `barbell_dumbbells_assist_are_one_choice`,

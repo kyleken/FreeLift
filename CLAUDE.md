@@ -61,6 +61,10 @@ Every number taken from the original is in `MECHANICS.md`, with the routine addr
 * Layout changes must not change what any control does. Details: guide §5.
 * Free Lift can be picked as the tablet's Home app (starts at power-up); the owner sets it in
   Android Settings › Apps › Default apps › Home app. Don't change the default yourself.
+  Installing an update clears that choice (Android shows a "Default app" picker); the owner
+  picks Free Lift again. Android may open a new Free Lift screen while the process still runs
+  (switching Home does): `android_main` then ends the process safely (weight off + disable)
+  so it starts fresh, because winit can't open a second window in one process (guide §3.1).
 
 ## Everyday commands (Git Bash, from `app/`)
 

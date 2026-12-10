@@ -124,14 +124,38 @@ pub fn voice_model_dir() -> Result<std::path::PathBuf, String> {
     Ok(base)
 }
 
+/// Set by the first `android_main` of this process.
+#[cfg(target_os = "android")]
+static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// End the process so Android starts Free Lift fresh: first the open machine link (if any)
+/// sends weight off + disable and closes the port.
+#[cfg(target_os = "android")]
+fn end_process_safely() -> ! {
+    machine_link::close_open_link_and_wait(std::time::Duration::from_secs(1));
+    std::process::exit(0)
+}
+
 /// Android entry point (NativeActivity). Full screen; settings go to the app's private folder.
+///
+/// Android can close Free Lift's screen and open a new one while the process keeps running
+/// (choosing Free Lift as the Home app does it; so can swiping it away from Recents). winit
+/// opens only one window per process, so the new screen's eframe fails at once, the screen
+/// closes itself, and as the Home app Android reopens it about 5 times a second (seen
+/// 2026-12-10). So a second start, or the end of the first, ends the process instead, and
+/// Android starts Free Lift fresh.
 #[cfg(target_os = "android")]
 #[no_mangle]
 fn android_main(android_app: winit::platform::android::activity::AndroidApp) {
+    if STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        end_process_safely();
+    }
     let _ = ANDROID_APP.set(android_app.clone());
     if let Some(dir) = android_app.internal_data_path() {
         let _ = app::DATA_DIR.set(dir);
     }
     let options = eframe::NativeOptions { android_app: Some(android_app), ..Default::default() };
     let _ = eframe::run_native("Free Lift", options, Box::new(|cc| Ok(Box::new(app::FreeLiftApp::new(cc)))));
+    // the window is gone for good (on_exit already let go of the machine): start fresh next time
+    end_process_safely();
 }
