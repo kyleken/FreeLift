@@ -160,6 +160,14 @@ pub struct StepEvents {
 }
 
 /// One decimal, trailing ".0" dropped (_formatWeight at 0x391164c / 0x39117cc).
+/// A weight in kg as the lb value written into the motor commands: converted in f64 and
+/// rounded to 0.01 lb, so 25 lb goes out as exactly 25.0 (12.5 per cable in barbell mode),
+/// not 24.999998 from the f32 kg it is stored as. Every weight the app allows (whole lb, or
+/// 0.25 kg steps = 0.55 lb) is exact at 0.01 lb.
+pub fn frame_lb(kg: f32) -> f64 {
+    (kg as f64 * m::LB_PER_KG as f64 * 100.0).round() / 100.0
+}
+
 pub fn fmt_num(v: f32) -> String {
     let s = format!("{:.1}", v);
     // an empty sum is -0.0 and tiny negatives round to "-0.0": show them as 0
@@ -320,7 +328,10 @@ impl Machine {
         }
         let lo_kg = self.from_unit(lo, None) / self.cables();
         let hi_kg = self.from_unit(hi, None) / self.cables();
-        let kg = self.snap(self.from_unit(shown, None) / self.cables()).clamp(lo_kg, hi_kg);
+        // round the weight as shown (the barbell total), then split it: 25 lb barbell is
+        // 12.5 lb per cable, as the original sends it (it halves the total, 0x3a9bdb0).
+        // Rounding each half to the step instead turned every odd total into the next even one.
+        let kg = (self.snap(self.from_unit(shown, None)) / self.cables()).clamp(lo_kg, hi_kg);
         match (side, self.independent && !self.barbell) {
             (Side::Left, true) => self.left_kg = kg,
             (Side::Right, true) => self.right_kg = kg,
@@ -750,6 +761,42 @@ mod tests {
         assert_eq!(fmt_num(-0.04), "0");
         assert_eq!(fmt_num(-1.0), "-1");
         assert_eq!(fmt_num(2.5), "2.5");
+    }
+
+    /// "Set weight to N" lands on exactly N for every whole weight in range, in every setup
+    /// and unit (Barbell lb used to round odd totals up: 25 -> 26), and the motors get
+    /// exactly half of an odd barbell total.
+    #[test]
+    fn every_whole_weight_lands_exactly() {
+        for unit in [Unit::Lb, Unit::Kg] {
+            for (barbell, independent) in [(true, false), (false, false), (false, true)] {
+                let mut mc = Machine { unit, barbell, independent, ..Machine::default() };
+                let (lo, hi) = mc.limits_shown();
+                let mut n = lo;
+                while n <= hi + 1e-3 {
+                    mc.apply(&Command::SetWeight { value: n, unit: None, side: Side::Both });
+                    let shown = mc.to_unit(mc.shown_kg());
+                    assert!((shown - n).abs() < 1e-3, "{unit:?} barbell={barbell} said {n}, got {shown}");
+                    assert_eq!(mc.weight_text().split(' ').next().unwrap(), fmt_num(n), "{unit:?} {barbell} {n}");
+                    // the value sent is exact to 0.01 lb
+                    let sent = frame_lb(mc.shown_kg());
+                    let want = if unit == Unit::Lb { n as f64 } else { (n as f64 * 2.2 * 100.0).round() / 100.0 };
+                    assert_eq!(sent, want, "{unit:?} {barbell} {n}");
+                    n += 1.0;
+                }
+            }
+        }
+        // the voice path: "set weight to twenty five" in Barbell, lb
+        let mut mc = Machine { unit: Unit::Lb, barbell: true, ..Machine::default() };
+        mc.apply(&parse("set weight to twenty five").unwrap());
+        assert_eq!(mc.weight_text(), "25 lb");
+        let f = crate::protocol::cmd_enable(1, frame_lb(mc.shown_kg()), true, 0.0);
+        // CC CD 12 01 <standard> <12.5 lb per cable, f64 BE> 00 <barbell> <extra 0>
+        assert_eq!(
+            f[..16],
+            [0xCC, 0xCD, 0x12, 0x01, 0x01, 0x40, 0x29, 0, 0, 0, 0, 0, 0, 0x00, 0x02, 0x00]
+        );
+        assert_eq!(f, crate::protocol::cmd_enable(1, 25.0, true, 0.0));
     }
 
     #[test]

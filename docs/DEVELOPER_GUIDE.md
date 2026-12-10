@@ -210,7 +210,10 @@ Key methods:
 * **`fuzzy_delta(current)`** implements "a bit": ceil(current × 0.1) when current ≤ the
   threshold (25 per side, 50 in barbell mode), otherwise floor(current × 0.05).
 * **`set_shown(side, value)`** refuses out-of-range values with the original's messages, snaps
-  to the step, clamps, and stores into one side (Dumbbells) or both.
+  the value **as shown** to the step (1 lb or 0.5 kg; in Barbell that is the total), then
+  splits it per cable, clamps, and stores into one side (Dumbbells) or both. So 25 lb Barbell
+  is 12.5 lb per cable, as the original sends it. (Until Dec 2026 each half was snapped
+  instead, which turned every odd Barbell total in lb into the next even one: 25 → 26.)
 * **`step_button(side, dir)`** handles the − / + buttons and arrow keys.
 * **`apply(&Command) -> Option<String>`** applies the original's rules and returns the reply
   text (`None` for session commands that `app.rs` handles):
@@ -677,7 +680,9 @@ The Free Lift page sends A1, then A2 **50 ms later**. This frame is decoded from
 has not yet been seen in the tablet log.
 
 Free Lift keeps kilograms internally and converts with `LB_PER_KG = 2.2` only when building
-frames (`app.rs::enable_frames`).
+frames (`app.rs::enable_frames`), through `machine::frame_lb`: converted in f64 and rounded to
+0.01 lb, so 25 lb goes out as exactly 25.0 (12.5 per cable in Barbell), not 24.999998 from the
+stored f32 kg.
 
 ### 4.4 Sequences Free Lift uses
 
@@ -872,7 +877,7 @@ Widget helpers at the bottom of `app.rs`: `card_frame`, `card_inner`, `card`, `c
 # compile check for the tablet
 cargo build
 
-# unit tests (43) run on the PC: override the default Android target
+# unit tests (44) run on the PC: override the default Android target
 cargo test --lib --target x86_64-pc-windows-msvc
 
 # APK
@@ -936,7 +941,7 @@ and that is expected**. Do not add a desktop build to satisfy it.
 
 ## 7. Tests
 
-`cargo test --lib --target x86_64-pc-windows-msvc` runs 43 tests (plus the two `--ignored` diagnosis tools in `voice`). The PC tests use
+`cargo test --lib --target x86_64-pc-windows-msvc` runs 44 tests (plus the two `--ignored` diagnosis tools in `voice`). The PC tests use
 `tools/win-test-runner.cmd` (set in `.cargo/config.toml`): Windows 11 has an older
 `onnxruntime.dll` in System32 that is found first unless the sherpa-onnx DLLs sit next to the
 test program, so the runner copies them there.
@@ -948,7 +953,9 @@ test program, so the runner copies them there.
 * **machine:** `decompiled_limits`, `fuzzy_delta_rule`, `mode_rules`, `barbell_total`, `extra_cap_and_defaults_like_the_original`,
   `voice_flow`, `smart_off_after_practice_set`, `connecting_never_turns_the_motors_on`,
   `no_barbell_or_independent_switch_while_loaded`, `barbell_dumbbells_assist_are_one_choice`,
-  `smart_off_on_the_machine_waits_for_the_cables_to_come_home`, `no_minus_zero`.
+  `smart_off_on_the_machine_waits_for_the_cables_to_come_home`, `no_minus_zero`,
+  `every_whole_weight_lands_exactly` (every whole weight in every setup and unit, and the
+  bytes for 25 lb Barbell: 12.5 lb per cable).
 * **commands:** numbers, the person's example phrases, all 21 original intents,
   `weight_on_only_when_clearly_asked`, `stop_turns_the_weight_off`, `setup_buttons_by_voice`.
 * **session:** rest and power tracking; the rest switch defaults on and rest is measured when

@@ -1114,7 +1114,7 @@ impl FreeLiftApp {
     fn enable_frames(&self) -> Vec<Vec<u8>> {
         use crate::protocol as p;
         let mc = &self.machine;
-        let shown_lb = (mc.shown_kg() * m::LB_PER_KG) as f64;
+        let shown_lb = crate::machine::frame_lb(mc.shown_kg());
         let extra_kg = match mc.mode {
             WeightMode::Eccentric => mc.eccentric_kg,
             WeightMode::Chain => mc.chain_kg,
@@ -1124,14 +1124,14 @@ impl FreeLiftApp {
         // Independent left/right weights: the Free Lift page sends one two-player frame per
         // side (player 1 = left, player 2 = right; 0x1c84154 / 0x1c8445c → 0x3acafec).
         if mc.independent && !mc.barbell {
-            let extra_lb = (extra_kg * m::LB_PER_KG) as f64;
+            let extra_lb = crate::machine::frame_lb(extra_kg);
             return vec![
-                p::cmd_enable_2player(false, mode, (mc.left_kg * m::LB_PER_KG) as f64, extra_lb),
-                p::cmd_enable_2player(true, mode, (mc.right_kg * m::LB_PER_KG) as f64, extra_lb),
+                p::cmd_enable_2player(false, mode, crate::machine::frame_lb(mc.left_kg), extra_lb),
+                p::cmd_enable_2player(true, mode, crate::machine::frame_lb(mc.right_kg), extra_lb),
             ];
         }
         // in barbell mode the original treats the extra as a total too and halves it
-        let extra_lb = (extra_kg * m::LB_PER_KG * if mc.barbell { 2.0 } else { 1.0 }) as f64;
+        let extra_lb = crate::machine::frame_lb(extra_kg * if mc.barbell { 2.0 } else { 1.0 });
         vec![p::cmd_enable(mode, shown_lb, mc.barbell, extra_lb)]
     }
 
