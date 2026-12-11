@@ -89,11 +89,12 @@ The full paths and environment variables are in the guide, section "Build, insta
 
 ## GitHub
 
-The code is in the **private** repository `kyleken/FreeLift` (branch `main`; this `app/`
+The code is in the **public** repository `kyleken/FreeLift` (the owner made it public in Dec 2026;
+anything pushed, and every release APK, is visible to everyone) (branch `main`; this `app/`
 folder is the repository root). `target/` and `dist/*.apk` are not committed: each installed
 build goes up as a GitHub Release (`gh release create vX.Y.Z dist/FreeLift.apk`) with its md5
 in the notes. Push only when the owner asks.
 
 Licence: Apache 2.0 (`LICENSE`, `NOTICE`). Keep the safety / liability notice at the top of
-`README.md`; the owner has been advised to have a lawyer check it before making the
+`README.md`; the owner was advised to have a lawyer check it, and has since made the
 repository public.
