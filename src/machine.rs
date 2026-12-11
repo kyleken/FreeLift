@@ -344,9 +344,11 @@ impl Machine {
         Ok(())
     }
 
-    /// Used by the +/- buttons: one step, kept inside the limits.
+    /// Used by the +/- buttons: one step of the weight as shown (1 lb or 0.5 kg; in Barbell
+    /// that is the total, so each cable moves by half a step), kept inside the limits.
+    /// Until Dec 2026 the step was per cable, so Barbell moved by 2 lb / 1 kg per press.
     pub fn step_button(&mut self, side: Side, dir: i8) -> Result<(), String> {
-        let step = self.to_unit(self.step_kg()) * self.cables();
+        let step = self.to_unit(self.step_kg());
         let (lo, hi) = self.limits_shown();
         let target = (self.shown(side) + step * dir as f32).clamp(lo, hi);
         self.set_shown(side, target)
@@ -797,6 +799,60 @@ mod tests {
             [0xCC, 0xCD, 0x12, 0x01, 0x01, 0x40, 0x29, 0, 0, 0, 0, 0, 0, 0x00, 0x02, 0x00]
         );
         assert_eq!(f, crate::protocol::cmd_enable(1, 25.0, true, 0.0));
+    }
+
+    #[test]
+    fn buttons_step_the_shown_weight_by_one() {
+        // Barbell, lb: + and - move the total by 1 lb (was 2), and stop at the limits
+        let mut mc = Machine { unit: Unit::Lb, barbell: true, ..Machine::default() };
+        mc.apply(&Command::SetWeight { value: 24.0, unit: None, side: Side::Both });
+        mc.step_button(Side::Both, 1).unwrap();
+        assert_eq!(mc.weight_text(), "25 lb");
+        // the command that goes out: 12.5 lb per cable, barbell
+        let f = crate::protocol::cmd_enable(1, frame_lb(mc.shown_kg()), true, 0.0);
+        assert_eq!(
+            f[..16],
+            [0xCC, 0xCD, 0x12, 0x01, 0x01, 0x40, 0x29, 0, 0, 0, 0, 0, 0, 0x00, 0x02, 0x00]
+        );
+        mc.step_button(Side::Both, 1).unwrap();
+        assert_eq!(mc.weight_text(), "26 lb");
+        mc.step_button(Side::Both, -1).unwrap();
+        mc.step_button(Side::Both, -1).unwrap();
+        assert_eq!(mc.weight_text(), "24 lb");
+        assert_eq!(frame_lb(mc.shown_kg()), 24.0);
+        // every press from the minimum to the maximum lands on the next whole lb
+        let (lo, hi) = mc.limits_shown();
+        mc.apply(&Command::SetWeight { value: lo, unit: None, side: Side::Both });
+        mc.step_button(Side::Both, -1).unwrap();
+        assert_eq!(frame_lb(mc.shown_kg()), lo as f64);
+        let mut n = lo;
+        while n < hi {
+            mc.step_button(Side::Both, 1).unwrap();
+            n += 1.0;
+            assert_eq!(frame_lb(mc.shown_kg()), n as f64);
+        }
+        mc.step_button(Side::Both, 1).unwrap();
+        assert_eq!(frame_lb(mc.shown_kg()), hi as f64);
+
+        // Barbell, kg: 0.5 kg of the total per press
+        let mut mc = Machine { unit: Unit::Kg, barbell: true, ..Machine::default() };
+        mc.apply(&Command::SetWeight { value: 20.0, unit: None, side: Side::Both });
+        mc.step_button(Side::Both, 1).unwrap();
+        assert_eq!(mc.weight_text(), "20.5 kg");
+        mc.step_button(Side::Both, -1).unwrap();
+        assert_eq!(mc.weight_text(), "20 kg");
+
+        // Dumbbells and Assist are unchanged: 1 lb / 0.5 kg per cable
+        for independent in [false, true] {
+            let mut mc = Machine { unit: Unit::Lb, independent, ..Machine::default() };
+            mc.apply(&Command::SetWeight { value: 12.0, unit: None, side: Side::Both });
+            mc.step_button(Side::Both, 1).unwrap();
+            assert_eq!(mc.weight_text(), "13 lb");
+            let mut mc = Machine { unit: Unit::Kg, independent, ..Machine::default() };
+            mc.apply(&Command::SetWeight { value: 12.0, unit: None, side: Side::Both });
+            mc.step_button(Side::Both, -1).unwrap();
+            assert_eq!(mc.weight_text(), "11.5 kg");
+        }
     }
 
     #[test]
